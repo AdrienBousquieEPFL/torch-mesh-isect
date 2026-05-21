@@ -40,9 +40,49 @@ from copy import deepcopy
 import numpy as np
 import tqdm
 
+if not hasattr(np, 'infty'):
+    np.infty = np.inf
+
 import trimesh
-import pyrender
 from mesh_intersection.bvh_search_tree import BVH
+
+
+def export_collision_artifacts(input_mesh, recv_faces, intr_faces, collisions,
+                               export_dir):
+    os.makedirs(export_dir, exist_ok=True)
+
+    recv_path = os.path.join(export_dir, 'receiver_faces.obj')
+    intr_path = os.path.join(export_dir, 'intruder_faces.obj')
+    full_path = os.path.join(export_dir, 'full_mesh.obj')
+    colored_path = os.path.join(export_dir, 'collision_overlay.ply')
+    collision_path = os.path.join(export_dir, 'collisions.npy')
+
+    trimesh.Trimesh(input_mesh.vertices, recv_faces, process=False).export(
+        recv_path)
+    trimesh.Trimesh(input_mesh.vertices, intr_faces, process=False).export(
+        intr_path)
+    input_mesh.export(full_path)
+
+    colored_mesh = input_mesh.copy()
+    num_faces = len(colored_mesh.faces)
+    face_colors = np.tile(
+        np.array([[180, 180, 180, 255]], dtype=np.uint8), (num_faces, 1))
+    if len(collisions) > 0:
+        face_colors[collisions[:, 0]] = np.array([0, 230, 0, 255],
+                                                 dtype=np.uint8)
+        face_colors[collisions[:, 1]] = np.array([230, 0, 0, 255],
+                                                 dtype=np.uint8)
+    colored_mesh.visual.face_colors = face_colors
+    colored_mesh.export(colored_path)
+
+    np.save(collision_path, collisions)
+
+    print('Saved collision artifacts to', export_dir)
+    print('  Full mesh:', full_path)
+    print('  Colored overlay:', colored_path)
+    print('  Receiver faces:', recv_path)
+    print('  Intruder faces:', intr_path)
+    print('  Collision indices:', collision_path)
 
 
 if __name__ == "__main__":
@@ -55,11 +95,18 @@ if __name__ == "__main__":
                         ' for collisions')
     parser.add_argument('--max_collisions', default=8, type=int,
                         help='The maximum number of bounding box collisions')
+    parser.add_argument('--export_dir', default='', type=str,
+                        help='Optional output directory for headless exports')
+    parser.add_argument('--show_viewer', default=True,
+                        type=lambda arg: arg.lower() in ['true', '1'],
+                        help='Whether to open the interactive viewer')
 
     args, _ = parser.parse_known_args()
 
     mesh_fn = args.mesh_fn
     max_collisions = args.max_collisions
+    export_dir = args.export_dir
+    show_viewer = args.show_viewer
 
     input_mesh = trimesh.load(mesh_fn)
 
@@ -92,6 +139,15 @@ if __name__ == "__main__":
           collisions.shape[0] / float(triangles.shape[1]) * 100)
     recv_faces = input_mesh.faces[collisions[:, 0]]
     intr_faces = input_mesh.faces[collisions[:, 1]]
+
+    if export_dir:
+        export_collision_artifacts(input_mesh, recv_faces, intr_faces,
+                                   collisions, export_dir)
+
+    if not show_viewer:
+        sys.exit(0)
+
+    import pyrender
 
     material = pyrender.MetallicRoughnessMaterial(
         metallicFactor=0.0,
