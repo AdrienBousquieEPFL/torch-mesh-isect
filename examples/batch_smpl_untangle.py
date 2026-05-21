@@ -32,6 +32,9 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+if not hasattr(np, 'infty'):
+    np.infty = np.inf
+
 from mesh_intersection.filter_faces import FilterFaces
 from mesh_intersection.bvh_search_tree import BVH
 import mesh_intersection.loss as collisions_loss
